@@ -16,14 +16,18 @@ router.use("/admin", requireAuth, verifyRole("admin"));
 // Classes management endpoints for the admin dashboard.
 router.get("/classes", requireAuth, verifyRole("admin"), classesController.listClasses);
 router.post("/classes", requireAuth, verifyRole("admin"), idempotency(), classesController.createClass);
+router.patch("/classes/:classId", requireAuth, verifyRole("admin"), classesController.updateClass);
 router.patch("/classes/:classId/password", requireAuth, verifyRole("admin"), classesController.updateClassPassword);
 router.get("/api-proxy/classes", requireAuth, verifyRole("admin"), classesController.listClasses);
 router.post("/api-proxy/classes", requireAuth, verifyRole("admin"), idempotency(), classesController.createClass);
+router.patch("/api-proxy/classes/:classId", requireAuth, verifyRole("admin"), classesController.updateClass);
 router.patch("/api-proxy/classes/:classId/password", requireAuth, verifyRole("admin"), classesController.updateClassPassword);
 router.patch("/admin/classes/:classId/password", classesController.updateClassPassword);
 router.patch("/api-proxy/admin/classes/:classId/password", requireAuth, verifyRole("admin"), classesController.updateClassPassword);
 router.get("/admin/cbt/classes", classesController.listClasses);
 router.get("/api-proxy/admin/cbt/classes", requireAuth, verifyRole("admin"), classesController.listClasses);
+router.patch("/admin/classes/:classId", classesController.updateClass);
+router.patch("/api-proxy/admin/classes/:classId", requireAuth, verifyRole("admin"), classesController.updateClass);
 const cbtController = require("../cbt/cbt.controller");
 router.get("/subjects", requireAuth, verifyRole("admin"), cbtController.listSubjects);
 router.post("/subjects", requireAuth, verifyRole("admin"), cbtController.createSubject);

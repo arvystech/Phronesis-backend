@@ -35,6 +35,52 @@ async function createClass(req, res) {
   }
 }
 
+async function updateClass(req, res) {
+  const classId = Number(req.params.classId);
+  if (!Number.isSafeInteger(classId) || classId < 1) {
+    return res.status(422).json({ success: false, code: "INVALID_CLASS_ID", message: "A valid class ID is required." });
+  }
+
+  const body = req.body || {};
+  const updates = {};
+  const hasClassName = Object.prototype.hasOwnProperty.call(body, "class_name") || Object.prototype.hasOwnProperty.call(body, "className");
+  const hasTeacherId = Object.prototype.hasOwnProperty.call(body, "teacher_id") || Object.prototype.hasOwnProperty.call(body, "teacherId");
+  if (hasClassName) {
+    const className = Object.prototype.hasOwnProperty.call(body, "class_name") ? body.class_name : body.className;
+    if (typeof className !== "string" || !className.trim() || className.trim().length > 50) {
+      return res.status(422).json({ success: false, code: "INVALID_CLASS_NAME", message: "class_name is required and must be at most 50 characters." });
+    }
+    updates.className = className.trim();
+  }
+  if (hasTeacherId) {
+    const rawTeacherId = Object.prototype.hasOwnProperty.call(body, "teacher_id") ? body.teacher_id : body.teacherId;
+    if (rawTeacherId === null) {
+      updates.teacherId = null;
+    } else {
+      const teacherId = Number(rawTeacherId);
+      if (!Number.isSafeInteger(teacherId) || teacherId < 1) {
+        return res.status(422).json({ success: false, code: "INVALID_TEACHER", message: "teacher_id must be a valid staff ID or null." });
+      }
+      updates.teacherId = teacherId;
+    }
+  }
+  if (!Object.keys(updates).length) {
+    return res.status(422).json({ success: false, code: "NO_FIELDS_TO_UPDATE", message: "Provide class_name, teacher_id, or both." });
+  }
+
+  try {
+    const updatedClass = await classesModel.updateClass(classId, updates);
+    return res.json({ success: true, class: updatedClass, message: "Class details updated." });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return res.status(409).json({ success: false, code: "CLASS_ALREADY_EXISTS", message: "A class with this name already exists." });
+    }
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[classesController] updateClass:", error);
+    return res.status(500).json({ success: false, message: "Unable to update class." });
+  }
+}
+
 async function updateClassPassword(req, res) {
   const classId = Number(req.params.classId);
   const password = req.body?.password;
@@ -58,4 +104,4 @@ async function updateClassPassword(req, res) {
   }
 }
 
-module.exports = { listClasses, createClass, updateClassPassword };
+module.exports = { listClasses, createClass, updateClass, updateClassPassword };
