@@ -10,6 +10,7 @@ async function main() {
   });
   try {
     const additions = [
+      ["student_results", "teacher_comment", "ALTER TABLE student_results ADD COLUMN teacher_comment VARCHAR(500) NULL AFTER remarks"],
       ["classes", "password", "ALTER TABLE classes ADD COLUMN password VARCHAR(255) NULL AFTER class_name"],
       ["result_subjects", "ca1_score", "ALTER TABLE result_subjects ADD COLUMN ca1_score DECIMAL(5,2) NULL AFTER subject_id"],
       ["result_subjects", "ca2_score", "ALTER TABLE result_subjects ADD COLUMN ca2_score DECIMAL(5,2) NULL AFTER ca1_score"],
@@ -22,6 +23,25 @@ async function main() {
       );
       if (!rows.length) await db.query(alterSql);
     }
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS result_subject_statuses (
+        student_id INT NOT NULL,
+        class_id INT NOT NULL,
+        session_id INT NOT NULL,
+        term_id INT NOT NULL,
+        subject_id INT NOT NULL,
+        status ENUM('not_offered') NOT NULL DEFAULT 'not_offered',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(student_id,class_id,session_id,term_id,subject_id),
+        KEY idx_result_subject_status_class_period(class_id,session_id,term_id,student_id,subject_id),
+        CONSTRAINT fk_result_subject_status_student FOREIGN KEY(student_id) REFERENCES students(student_id) ON DELETE CASCADE,
+        CONSTRAINT fk_result_subject_status_class FOREIGN KEY(class_id) REFERENCES classes(class_id) ON DELETE CASCADE,
+        CONSTRAINT fk_result_subject_status_session FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+        CONSTRAINT fk_result_subject_status_term FOREIGN KEY(term_id) REFERENCES terms(term_id) ON DELETE CASCADE,
+        CONSTRAINT fk_result_subject_status_subject FOREIGN KEY(subject_id) REFERENCES subjects(subject_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
 
     await db.query(`
       CREATE TABLE IF NOT EXISTS results_active_period (

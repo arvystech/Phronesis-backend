@@ -426,6 +426,7 @@ const getStudentResults = async (req, res) => {
       selectedTermId: termId,
       summary: summary,
       result: summary,
+      teacherComment: summary?.teacher_comment ?? "",
       subjectResults: subjectResults,
       results: subjectResults,
       hasResults: subjectResults.length > 0,
@@ -491,6 +492,7 @@ const printStudentResults = async (req, res) => {
       selectedSessionId: sessionId,
       selectedTermId: termId,
       summary: summary,
+      teacherComment: summary?.teacher_comment ?? "",
       subjectResults: subjectResults,
     });
   } catch (error) {

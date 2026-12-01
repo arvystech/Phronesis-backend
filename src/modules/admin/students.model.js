@@ -1,4 +1,5 @@
 const db = require("../../config/dbConnection");
+const bcrypt = require("bcrypt");
 
 const STUDENT_FIELDS = `
   st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,
@@ -56,6 +57,26 @@ async function getStudentById(studentId) {
   return rows[0] || null;
 }
 
+async function createStudent(student) {
+  const [classes] = await db.query("SELECT class_id FROM classes WHERE class_id=?", [student.class_id]);
+  if (!classes.length) {
+    const error = new Error("Selected class was not found.");
+    error.status = 422;
+    error.code = "INVALID_CLASS";
+    throw error;
+  }
+
+  const passwordHash = await bcrypt.hash(student.password || "Password123", 12);
+  const [result] = await db.query(
+    `INSERT INTO students
+      (admission_number,first_name,middle_name,last_name,password,gender,date_of_birth,class_id,is_default_password)
+     VALUES (?,?,?,?,?,'N/A','N/A',?,?)`,
+    [student.admission_number, student.first_name, student.middle_name, student.last_name,
+      passwordHash, student.class_id, student.uses_default_password ? 1 : 0]
+  );
+  return getStudentById(result.insertId);
+}
+
 async function updateStudentClass(studentId, classId) {
   const [classes] = await db.query("SELECT class_id FROM classes WHERE class_id=?", [classId]);
   if (!classes.length) {
@@ -90,4 +111,4 @@ async function updateStudentDetails(studentId, updates) {
   return getStudentById(studentId);
 }
 
-module.exports = { listStudents, getStudentById, updateStudentClass, updateStudentDetails };
+module.exports = { listStudents, getStudentById, createStudent, updateStudentClass, updateStudentDetails };

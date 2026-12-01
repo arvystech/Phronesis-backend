@@ -164,7 +164,20 @@ const getResultSummary = async (studentId, sessionId, termId) => {
   const [results] = await connection.query(
     `
       SELECT 
-        sr.*, 
+        sr.result_id,sr.student_id,sr.session_id,sr.term_id,sr.class_id,
+        sr.total_score,sr.average_score,sr.class_position,sr.total_students,sr.remarks,sr.teacher_comment,
+        CASE WHEN sr.grade IS NULL OR sr.grade='' THEN sr.grade
+             WHEN sr.average_score>=80 THEN 'A' WHEN sr.average_score>=70 THEN 'B'
+             WHEN sr.average_score>=60 THEN 'C' WHEN sr.average_score>=50 THEN 'D'
+             WHEN sr.average_score>=40 THEN 'E' ELSE 'F' END AS grade,
+        (SELECT AVG(CASE WHEN rs2.total_score>=80 THEN 5 WHEN rs2.total_score>=70 THEN 4
+                         WHEN rs2.total_score>=60 THEN 3 WHEN rs2.total_score>=50 THEN 2
+                         WHEN rs2.total_score>=40 THEN 1 ELSE 0 END)
+         FROM result_subjects rs2 WHERE rs2.result_id=sr.result_id) AS gpa,
+        (SELECT AVG(CASE WHEN rs2.total_score>=80 THEN 5 WHEN rs2.total_score>=70 THEN 4
+                         WHEN rs2.total_score>=60 THEN 3 WHEN rs2.total_score>=50 THEN 2
+                         WHEN rs2.total_score>=40 THEN 1 ELSE 0 END)
+         FROM result_subjects rs2 WHERE rs2.result_id=sr.result_id) AS cgpa,
         s.session_name, 
         t.term_name,
         c.class_name
@@ -195,8 +208,12 @@ const getSubjectResults = async (resultId) => {
         rs.mid_term_score,
         rs.exam_score,
         rs.total_score,
-        rs.grade,
-        rs.remarks AS subject_remarks,
+        CASE WHEN rs.total_score>=80 THEN 'A' WHEN rs.total_score>=70 THEN 'B'
+             WHEN rs.total_score>=60 THEN 'C' WHEN rs.total_score>=50 THEN 'D'
+             WHEN rs.total_score>=40 THEN 'E' ELSE 'F' END AS grade,
+        CASE WHEN rs.total_score>=80 THEN 'A' WHEN rs.total_score>=70 THEN 'B'
+             WHEN rs.total_score>=60 THEN 'C' WHEN rs.total_score>=50 THEN 'D'
+             WHEN rs.total_score>=40 THEN 'E' ELSE 'F' END AS subject_remarks,
         s.subject_name,
         t.name AS teacher_name
       FROM result_subjects rs

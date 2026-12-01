@@ -8,6 +8,40 @@ async function listClasses() {
   return rows;
 }
 
+async function listAcademicSessions() {
+  const [rows] = await db.query("SELECT session_id,session_name FROM sessions ORDER BY session_id DESC");
+  return rows;
+}
+
+async function listAcademicTerms() {
+  const [rows] = await db.query("SELECT term_id,term_name FROM terms ORDER BY term_id");
+  return rows;
+}
+
+async function createAcademicSession(name) {
+  const sessionName = String(name || "").trim();
+  if (!sessionName || sessionName.length > 50) throw fail(422, "INVALID_SESSION", "Session name is required and must be 50 characters or fewer.");
+  try {
+    const [result] = await db.query("INSERT INTO sessions(session_name) VALUES(?)", [sessionName]);
+    return { session_id: result.insertId, session_name: sessionName };
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") throw fail(409, "SESSION_EXISTS", "That academic session already exists.");
+    throw error;
+  }
+}
+
+async function createAcademicTerm(name) {
+  const termName = String(name || "").trim();
+  if (!termName || termName.length > 50) throw fail(422, "INVALID_TERM", "Term name is required and must be 50 characters or fewer.");
+  try {
+    const [result] = await db.query("INSERT INTO terms(term_name) VALUES(?)", [termName]);
+    return { term_id: result.insertId, term_name: termName };
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") throw fail(409, "TERM_EXISTS", "That term already exists.");
+    throw error;
+  }
+}
+
 async function getActivePeriod(conn = db) {
   const [rows] = await conn.query(
     `SELECT p.session_id,p.term_id,s.session_name,t.term_name
@@ -50,7 +84,7 @@ async function getTeacherContext(classId, sessionId, termId) {
 
 async function listStudents(classId) {
   const [rows] = await db.query(
-    `SELECT student_id,admission_number,first_name,middle_name,last_name,class_id,status
+    `SELECT student_id,admission_number,first_name,middle_name,last_name,class_id,status,profile_pic
      FROM students WHERE class_id=? ORDER BY last_name,first_name,student_id`,
     [classId]
   );
@@ -69,11 +103,23 @@ async function listClassSubjects(classId) {
 
 async function getClassStudent(classId, studentId, conn = db) {
   const [rows] = await conn.query(
-    `SELECT student_id,admission_number,first_name,middle_name,last_name,class_id,status
+    `SELECT student_id,admission_number,first_name,middle_name,last_name,class_id,status,profile_pic
      FROM students WHERE student_id=? AND class_id=?`,
     [studentId, classId]
   );
   return rows[0] || null;
+}
+
+async function saveStudentPassport(classId, studentId, filename) {
+  return db.withTransaction(async (conn) => {
+    const [rows] = await conn.query(
+      "SELECT profile_pic FROM students WHERE student_id=? AND class_id=? FOR UPDATE",
+      [studentId, classId]
+    );
+    if (!rows.length) throw fail(404, "STUDENT_NOT_IN_CLASS", "Student was not found in this class.");
+    await conn.query("UPDATE students SET profile_pic=? WHERE student_id=? AND class_id=?", [filename, studentId, classId]);
+    return { oldProfilePic: rows[0].profile_pic, profilePic: filename };
+  });
 }
 
 async function getStudentScores(classId, studentId, sessionId, termId) {
@@ -83,99 +129,159 @@ async function getStudentScores(classId, studentId, sessionId, termId) {
     `SELECT s.subject_id,s.subject_name,s.subject_code,
             rs.ca1_score AS ca1,rs.ca2_score AS ca2,rs.ca3_score AS ca3,
             rs.exam_score AS examination,rs.ca_score AS totalCa,
-            rs.total_score AS finalTotal,rs.grade,rs.remarks
+            rs.total_score AS finalTotal,rs.grade,rs.remarks,
+            CASE WHEN rstat.subject_id IS NOT NULL THEN 'not_offered'
+                 WHEN rs.result_subject_id IS NOT NULL THEN 'scored' ELSE 'pending' END AS status,
+            (rstat.subject_id IS NOT NULL) AS notOffered
      FROM subjects s
      JOIN subject_classes sc ON sc.subject_id=s.subject_id AND sc.class_id=?
      LEFT JOIN student_results sr ON sr.student_id=? AND sr.class_id=? AND sr.session_id=? AND sr.term_id=?
      LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=s.subject_id
-     GROUP BY s.subject_id,s.subject_name,s.subject_code,rs.ca1_score,rs.ca2_score,rs.ca3_score,
-              rs.exam_score,rs.ca_score,rs.total_score,rs.grade,rs.remarks
+     LEFT JOIN result_subject_statuses rstat ON rstat.student_id=? AND rstat.class_id=? AND rstat.session_id=? AND rstat.term_id=? AND rstat.subject_id=s.subject_id
      ORDER BY s.subject_name`,
-    [classId, studentId, classId, sessionId, termId]
+    [classId, studentId, classId, sessionId, termId, studentId, classId, sessionId, termId]
   );
   const scores = rows.map((row) => ({
     ...row,
-    ca1: row.ca1 === null ? null : Number(row.ca1),
-    ca2: row.ca2 === null ? null : Number(row.ca2),
-    ca3: row.ca3 === null ? null : Number(row.ca3),
-    examination: row.examination === null ? null : Number(row.examination),
-    totalCa: row.totalCa === null ? null : Number(row.totalCa),
-    finalTotal: row.finalTotal === null ? null : Number(row.finalTotal),
+    notOffered: Boolean(row.notOffered),
+    ca1: row.status === "scored" && row.ca1 !== null ? Number(row.ca1) : null,
+    ca2: row.status === "scored" && row.ca2 !== null ? Number(row.ca2) : null,
+    ca3: row.status === "scored" && row.ca3 !== null ? Number(row.ca3) : null,
+    examination: row.status === "scored" && row.examination !== null ? Number(row.examination) : null,
+    totalCa: row.status === "scored" && row.totalCa !== null ? Number(row.totalCa) : null,
+    finalTotal: row.status === "scored" && row.finalTotal !== null ? Number(row.finalTotal) : null,
+    grade: row.status === "scored" ? calculateGrade(Number(row.finalTotal)) : null,
+    remarks: row.status === "scored" ? calculateGrade(Number(row.finalTotal)) : null,
   }));
-  return { student, sessionId, termId, scores };
+  const summary = await getResultSummaryForPeriod(classId, studentId, sessionId, termId);
+  return { student, sessionId, termId, teacherComment: summary?.teacher_comment ?? "", summary, scores };
+}
+
+async function getResultSummaryForPeriod(classId, studentId, sessionId, termId, conn = db) {
+  const [rows] = await conn.query(
+    `SELECT sr.result_id,sr.total_score,sr.average_score,
+            AVG(CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN CASE
+              WHEN rs.total_score>=80 THEN 5 WHEN rs.total_score>=70 THEN 4 WHEN rs.total_score>=60 THEN 3
+              WHEN rs.total_score>=50 THEN 2 WHEN rs.total_score>=40 THEN 1 ELSE 0 END END) gpa,
+            AVG(CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN CASE
+              WHEN rs.total_score>=80 THEN 5 WHEN rs.total_score>=70 THEN 4 WHEN rs.total_score>=60 THEN 3
+              WHEN rs.total_score>=50 THEN 2 WHEN rs.total_score>=40 THEN 1 ELSE 0 END END) cgpa,
+            sr.grade,sr.teacher_comment,
+            sr.class_position,sr.total_students,sr.remarks,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL THEN sc.subject_id END) applicable_subject_count,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN sc.subject_id END) completed_subject_count,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NOT NULL THEN sc.subject_id END) not_offered_subject_count
+     FROM subject_classes sc
+     LEFT JOIN student_results sr ON sr.student_id=? AND sr.class_id=? AND sr.session_id=? AND sr.term_id=?
+     LEFT JOIN result_subject_statuses rstat ON rstat.student_id=? AND rstat.class_id=? AND rstat.session_id=? AND rstat.term_id=? AND rstat.subject_id=sc.subject_id
+     LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=sc.subject_id
+     WHERE sc.class_id=?
+     GROUP BY sr.result_id,sr.total_score,sr.average_score,sr.grade,sr.teacher_comment,sr.class_position,sr.total_students,sr.remarks`,
+    [studentId, classId, sessionId, termId, studentId, classId, sessionId, termId, classId]
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const applicable = Number(row.applicable_subject_count);
+  const completed = Number(row.completed_subject_count);
+  const complete = applicable > 0 && completed === applicable;
+  return {
+    ...row,
+    grade: complete ? calculateGrade(Number(row.average_score)) : null,
+    class_position: complete ? row.class_position : null,
+    total_students: complete ? row.total_students : 0,
+    total_score: Number(row.total_score || 0),
+    average_score: completed ? Number(row.average_score) : null,
+    gpa: completed ? Number(row.gpa || 0) : null,
+    cgpa: completed ? Number(row.cgpa || 0) : 0,
+    applicable_subject_count: applicable,
+    completed_subject_count: completed,
+    not_offered_subject_count: Number(row.not_offered_subject_count),
+    pending_subject_count: Math.max(0, applicable - completed),
+    completion_status: complete ? "complete" : "incomplete",
+  };
 }
 
 function calculateGrade(score) {
-  if (score >= 70) return "A";
-  if (score >= 60) return "B";
-  if (score >= 50) return "C";
-  if (score >= 45) return "D";
+  if (score >= 80) return "A";
+  if (score >= 70) return "B";
+  if (score >= 60) return "C";
+  if (score >= 50) return "D";
   if (score >= 40) return "E";
   return "F";
 }
 
-function gradePoint(grade) {
-  return ({ A: 5, B: 4, C: 3, D: 2, E: 1, F: 0 })[grade] ?? 0;
-}
-
 async function refreshClassPositions(conn, classId, sessionId, termId) {
-  const [subjects] = await conn.query("SELECT COUNT(*) subject_count FROM subject_classes WHERE class_id=?", [classId]);
-  const requiredCount = Number(subjects[0].subject_count);
   await conn.query(
     "UPDATE student_results SET class_position=0,total_students=0 WHERE class_id=? AND session_id=? AND term_id=?",
     [classId, sessionId, termId]
   );
-  if (!requiredCount) return;
   const [eligible] = await conn.query(
-    `SELECT sr.result_id,sr.average_score,sr.total_score
+    `SELECT sr.result_id,sr.average_score,sr.total_score,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL THEN sc.subject_id END) applicable_count,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN sc.subject_id END) completed_count
      FROM student_results sr
-     JOIN result_subjects rs ON rs.result_id=sr.result_id
-     JOIN subject_classes sc ON sc.subject_id=rs.subject_id AND sc.class_id=sr.class_id
+     JOIN subject_classes sc ON sc.class_id=sr.class_id
+     LEFT JOIN result_subject_statuses rstat ON rstat.student_id=sr.student_id AND rstat.class_id=sr.class_id AND rstat.session_id=sr.session_id AND rstat.term_id=sr.term_id AND rstat.subject_id=sc.subject_id
+     LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=sc.subject_id
      WHERE sr.class_id=? AND sr.session_id=? AND sr.term_id=?
      GROUP BY sr.result_id,sr.average_score,sr.total_score
-     HAVING COUNT(DISTINCT rs.subject_id)=?
+     HAVING applicable_count>0 AND completed_count=applicable_count
      ORDER BY sr.average_score DESC,sr.total_score DESC,sr.result_id ASC`,
-    [classId, sessionId, termId, requiredCount]
+    [classId, sessionId, termId]
   );
   let rank = 0;
   let previousKey = null;
   for (let i = 0; i < eligible.length; i++) {
     const key = `${Number(eligible[i].average_score).toFixed(2)}:${Number(eligible[i].total_score).toFixed(2)}`;
-    if (key !== previousKey) rank = i + 1;
+    if (key !== previousKey) rank += 1;
     previousKey = key;
     await conn.query("UPDATE student_results SET class_position=?,total_students=? WHERE result_id=?", [rank, eligible.length, eligible[i].result_id]);
   }
 }
 
-async function saveStudentScores(classId, studentId, sessionId, termId, scores) {
+async function saveStudentScores(classId, studentId, sessionId, termId, scores, notOfferedSubjectIds = [], teacherComment) {
   return db.withTransaction(async (conn) => {
     const student = await getClassStudent(classId, studentId, conn);
     if (!student) throw fail(404, "STUDENT_NOT_IN_CLASS", "Student was not found in this class.");
     const [allSubjects] = await conn.query("SELECT subject_id FROM subject_classes WHERE class_id=?", [classId]);
     const requiredSubjectIds = allSubjects.map((row) => Number(row.subject_id)).sort((a, b) => a - b);
     const requestedIds = scores.map((item) => Number(item.subjectId)).sort((a, b) => a - b);
-    if (!requiredSubjectIds.length || requiredSubjectIds.length !== requestedIds.length || requiredSubjectIds.some((id, i) => id !== requestedIds[i])) {
-      throw fail(422, "SUBJECT_SET_MISMATCH", "Submit a score for every subject offered by this class, with no duplicates.");
-    }
+    const offeredIds = new Set(requiredSubjectIds);
+    const requestedOfferedIds = notOfferedSubjectIds.map(Number);
+    const unknownIds = [...new Set([...requestedIds, ...requestedOfferedIds])].filter((id) => !offeredIds.has(id));
+    if (unknownIds.length) throw fail(422, "SUBJECT_NOT_OFFERED", "Every submitted subject must be offered by this class.");
+    const scoredIds = new Set(requestedIds);
+    const finalNotOfferedIds = [...new Set(requestedOfferedIds)].filter((id) => !scoredIds.has(id));
 
-    const [existing] = await conn.query(
-      "SELECT result_id FROM student_results WHERE student_id=? AND session_id=? AND term_id=? FOR UPDATE",
-      [studentId, sessionId, termId]
-    );
-    let resultId;
-    if (existing.length) {
-      resultId = existing[0].result_id;
-      await conn.query("UPDATE student_results SET class_id=? WHERE result_id=?", [classId, resultId]);
-    } else {
+    const hasTeacherComment = teacherComment !== undefined;
+    let resultId = null;
+    if (scores.length) {
       const [insert] = await conn.query(
-        "INSERT INTO student_results(student_id,session_id,term_id,class_id) VALUES(?,?,?,?)",
+        `INSERT INTO student_results(student_id,session_id,term_id,class_id) VALUES(?,?,?,?)
+         ON DUPLICATE KEY UPDATE result_id=LAST_INSERT_ID(result_id),class_id=VALUES(class_id)`,
         [studentId, sessionId, termId, classId]
       );
       resultId = insert.insertId;
+    } else {
+      const [existing] = await conn.query(
+        "SELECT result_id FROM student_results WHERE student_id=? AND class_id=? AND session_id=? AND term_id=? LIMIT 1",
+        [studentId, classId, sessionId, termId]
+      );
+      resultId = existing[0]?.result_id || null;
     }
 
-    let totalScore = 0;
-    let totalGradePoints = 0;
+    if (!resultId && hasTeacherComment && teacherComment !== "") {
+      const [insert] = await conn.query(
+        `INSERT INTO student_results(student_id,session_id,term_id,class_id,teacher_comment) VALUES(?,?,?,?,?)
+         ON DUPLICATE KEY UPDATE result_id=LAST_INSERT_ID(result_id),class_id=VALUES(class_id)`,
+        [studentId, sessionId, termId, classId, teacherComment]
+      );
+      resultId = insert.insertId;
+    }
+    if (resultId && hasTeacherComment) {
+      await conn.query("UPDATE student_results SET teacher_comment=? WHERE result_id=?", [teacherComment, resultId]);
+    }
+
     const savedScores = [];
     for (const item of scores) {
       const caTotal = Number((item.ca1 + item.ca2 + item.ca3).toFixed(2));
@@ -192,8 +298,6 @@ async function saveStudentScores(classId, studentId, sessionId, termId, scores) 
         percentage: finalTotal,
         grade,
       });
-      totalScore += finalTotal;
-      totalGradePoints += gradePoint(grade);
       const [saved] = await conn.query(
         "SELECT result_subject_id FROM result_subjects WHERE result_id=? AND subject_id=?",
         [resultId, item.subjectId]
@@ -211,17 +315,61 @@ async function saveStudentScores(classId, studentId, sessionId, termId, scores) 
           [resultId, item.subjectId, item.ca1, item.ca2, item.ca3, caTotal, item.examination, finalTotal, grade, grade]
         );
       }
+      await conn.query(
+        "DELETE FROM result_subject_statuses WHERE student_id=? AND class_id=? AND session_id=? AND term_id=? AND subject_id=?",
+        [studentId, classId, sessionId, termId, item.subjectId]
+      );
     }
 
-    const average = Number((totalScore / scores.length).toFixed(2));
-    const overallGrade = calculateGrade(average);
-    const gpa = Number((totalGradePoints / scores.length).toFixed(2));
-    await conn.query(
-      "UPDATE student_results SET total_score=?,average_score=?,grade=?,gpa=?,cgpa=? WHERE result_id=?",
-      [totalScore.toFixed(2), average.toFixed(2), overallGrade, gpa.toFixed(2), gpa.toFixed(2), resultId]
+    for (const subjectId of finalNotOfferedIds) {
+      await conn.query(
+        `INSERT INTO result_subject_statuses(student_id,class_id,session_id,term_id,subject_id,status)
+         VALUES(?,?,?,?,?,'not_offered') ON DUPLICATE KEY UPDATE status='not_offered'`,
+        [studentId, classId, sessionId, termId, subjectId]
+      );
+    }
+
+    let totalScore = 0;
+    let average = 0;
+    let gpa = 0;
+    let applicableCount = requiredSubjectIds.length - finalNotOfferedIds.length;
+    let completedCount = 0;
+    const [aggregateRows] = await conn.query(
+      `SELECT COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL THEN sc.subject_id END) applicable_count,
+              COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN sc.subject_id END) completed_count,
+              COALESCE(SUM(CASE WHEN rstat.subject_id IS NULL THEN rs.total_score ELSE 0 END),0) total_score,
+              AVG(CASE WHEN rstat.subject_id IS NULL THEN rs.total_score END) average_score,
+              AVG(CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN CASE
+                WHEN rs.total_score>=80 THEN 5 WHEN rs.total_score>=70 THEN 4 WHEN rs.total_score>=60 THEN 3
+                WHEN rs.total_score>=50 THEN 2 WHEN rs.total_score>=40 THEN 1 ELSE 0 END END) gpa
+       FROM subject_classes sc
+       LEFT JOIN result_subject_statuses rstat ON rstat.student_id=? AND rstat.class_id=? AND rstat.session_id=? AND rstat.term_id=? AND rstat.subject_id=sc.subject_id
+       LEFT JOIN result_subjects rs ON rs.result_id=? AND rs.subject_id=sc.subject_id
+       WHERE sc.class_id=?`,
+      [studentId, classId, sessionId, termId, resultId, classId]
     );
+    const aggregate = aggregateRows[0];
+    applicableCount = Number(aggregate.applicable_count);
+    completedCount = Number(aggregate.completed_count);
+    const complete = applicableCount > 0 && completedCount === applicableCount;
+    totalScore = Number(Number(aggregate.total_score).toFixed(2));
+    average = Number(Number(aggregate.average_score || 0).toFixed(2));
+    gpa = Number(Number(aggregate.gpa || 0).toFixed(2));
+    const overallGrade = complete ? calculateGrade(average) : "";
+    if (resultId) {
+      await conn.query(
+        "UPDATE student_results SET total_score=?,average_score=?,grade=?,gpa=?,cgpa=? WHERE result_id=?",
+        [totalScore.toFixed(2), average.toFixed(2), overallGrade, gpa.toFixed(2), gpa.toFixed(2), resultId]
+      );
+    }
     await refreshClassPositions(conn, classId, sessionId, termId);
-    return { resultId, student, sessionId, termId, totalScore: Number(totalScore.toFixed(2)), averageScore: average, grade: overallGrade, scores: savedScores };
+    return {
+      resultId, student, sessionId, termId, totalScore, averageScore: completedCount ? average : null,
+      grade: complete && resultId ? calculateGrade(average) : null, gpa: completedCount ? gpa : null, completionStatus: complete ? "complete" : "incomplete",
+      completedSubjectCount: completedCount, applicableSubjectCount: applicableCount,
+      scores: savedScores, notOfferedSubjectIds: finalNotOfferedIds,
+      teacherComment: hasTeacherComment ? teacherComment : (resultId ? (await conn.query("SELECT teacher_comment FROM student_results WHERE result_id=?", [resultId]))[0][0]?.teacher_comment ?? "" : ""),
+    };
   });
 }
 
@@ -229,57 +377,107 @@ async function getStudentResults(classId, studentId, sessionId, termId) {
   const student = await getClassStudent(classId, studentId);
   if (!student) throw fail(404, "STUDENT_NOT_IN_CLASS", "Student was not found in this class.");
   const [summaryRows] = await db.query(
-    `SELECT result_id,total_score,average_score,gpa,cgpa,grade,class_position,total_students,remarks
+    `SELECT result_id,total_score,average_score,gpa,cgpa,grade,class_position,total_students,remarks,teacher_comment
      FROM student_results WHERE student_id=? AND class_id=? AND session_id=? AND term_id=?`,
     [studentId, classId, sessionId, termId]
   );
-  const summary = summaryRows[0] || null;
-  let subjects = [];
-  if (summary) {
-    const [rows] = await db.query(
-      `SELECT s.subject_id,s.subject_name,s.subject_code,rs.ca1_score AS ca1,rs.ca2_score AS ca2,
-              rs.ca3_score AS ca3,rs.ca_score AS totalCa,rs.exam_score AS examination,
-              rs.total_score AS finalTotal,rs.grade,rs.remarks
-       FROM result_subjects rs JOIN subjects s ON s.subject_id=rs.subject_id
-       WHERE rs.result_id=? ORDER BY s.subject_name`,
-      [summary.result_id]
-    );
-    subjects = rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value !== null && ["ca1", "ca2", "ca3", "totalCa", "examination", "finalTotal"].includes(key) ? Number(value) : value])));
-  }
-  return { student, sessionId, termId, summary, subjects };
+  const [rows] = await db.query(
+    `SELECT s.subject_id,s.subject_name,s.subject_code,
+            rs.ca1_score AS ca1,rs.ca2_score AS ca2,rs.ca3_score AS ca3,
+            rs.ca_score AS totalCa,rs.exam_score AS examination,
+            rs.total_score AS finalTotal,rs.grade,rs.remarks,
+            CASE WHEN rstat.subject_id IS NOT NULL THEN 'not_offered'
+                 WHEN rs.result_subject_id IS NOT NULL THEN 'scored' ELSE 'pending' END AS status,
+            (rstat.subject_id IS NOT NULL) AS notOffered
+     FROM subject_classes sc JOIN subjects s ON s.subject_id=sc.subject_id
+     LEFT JOIN student_results sr ON sr.student_id=? AND sr.class_id=? AND sr.session_id=? AND sr.term_id=?
+     LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=s.subject_id
+     LEFT JOIN result_subject_statuses rstat ON rstat.student_id=? AND rstat.class_id=? AND rstat.session_id=? AND rstat.term_id=? AND rstat.subject_id=s.subject_id
+     WHERE sc.class_id=? ORDER BY s.subject_name`,
+    [studentId, classId, sessionId, termId, studentId, classId, sessionId, termId, classId]
+  );
+  const subjects = rows.map((row) => {
+    const scored = row.status === "scored";
+    return {
+      ...row,
+      notOffered: Boolean(row.notOffered),
+      ca1: scored && row.ca1 !== null ? Number(row.ca1) : null,
+      ca2: scored && row.ca2 !== null ? Number(row.ca2) : null,
+      ca3: scored && row.ca3 !== null ? Number(row.ca3) : null,
+      totalCa: scored && row.totalCa !== null ? Number(row.totalCa) : null,
+      examination: scored && row.examination !== null ? Number(row.examination) : null,
+      finalTotal: scored && row.finalTotal !== null ? Number(row.finalTotal) : null,
+      grade: scored ? calculateGrade(Number(row.finalTotal)) : null,
+      remarks: scored ? calculateGrade(Number(row.finalTotal)) : null,
+    };
+  });
+  const computedSummary = await getResultSummaryForPeriod(classId, studentId, sessionId, termId);
+  const summary = summaryRows[0] ? { ...summaryRows[0], ...computedSummary } : computedSummary;
+  return { student, sessionId, termId, teacherComment: summary?.teacher_comment ?? "", summary, subjects };
 }
 
 async function getClassStandings(classId, sessionId, termId) {
-  const [required] = await db.query("SELECT COUNT(*) count FROM subject_classes WHERE class_id=?", [classId]);
-  const subjectCount = Number(required[0].count);
-  if (!subjectCount) return { classId, sessionId, termId, requiredSubjectCount: 0, standings: [] };
   const [rows] = await db.query(
     `SELECT st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,
-            sr.result_id,sr.total_score,sr.average_score,sr.grade,sr.gpa,sr.class_position,
-            COUNT(DISTINCT rs.subject_id) completed_subject_count
-     FROM student_results sr JOIN students st ON st.student_id=sr.student_id
-     JOIN result_subjects rs ON rs.result_id=sr.result_id
-     JOIN subject_classes sc ON sc.subject_id=rs.subject_id AND sc.class_id=sr.class_id
-     WHERE sr.class_id=? AND sr.session_id=? AND sr.term_id=?
-     GROUP BY st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,
-              sr.result_id,sr.total_score,sr.average_score,sr.grade,sr.gpa,sr.class_position
-     HAVING COUNT(DISTINCT rs.subject_id)=?
-     ORDER BY sr.average_score DESC,sr.total_score DESC,st.last_name,st.first_name`,
-    [classId, sessionId, termId, subjectCount]
+            sr.result_id,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL THEN sc.subject_id END) applicable_subject_count,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NULL AND rs.result_subject_id IS NOT NULL THEN sc.subject_id END) completed_subject_count,
+            COUNT(DISTINCT CASE WHEN rstat.subject_id IS NOT NULL THEN sc.subject_id END) not_offered_subject_count,
+            COALESCE(SUM(CASE WHEN rstat.subject_id IS NULL THEN rs.total_score ELSE 0 END),0) total_score,
+            AVG(CASE WHEN rstat.subject_id IS NULL THEN rs.total_score END) average_score
+     FROM students st
+     LEFT JOIN student_results sr ON sr.student_id=st.student_id AND sr.class_id=st.class_id AND sr.session_id=? AND sr.term_id=?
+     LEFT JOIN subject_classes sc ON sc.class_id=st.class_id
+     LEFT JOIN result_subject_statuses rstat ON rstat.student_id=st.student_id AND rstat.class_id=st.class_id AND rstat.session_id=? AND rstat.term_id=? AND rstat.subject_id=sc.subject_id
+     LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=sc.subject_id
+     WHERE st.class_id=?
+     GROUP BY st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,sr.result_id
+     ORDER BY st.last_name,st.first_name,st.student_id`,
+    [sessionId, termId, sessionId, termId, classId]
   );
+  const completeRows = rows.filter((row) => Number(row.applicable_subject_count) > 0 && Number(row.completed_subject_count) === Number(row.applicable_subject_count));
+  completeRows.sort((a, b) => Number(b.average_score) - Number(a.average_score) || Number(b.total_score) - Number(a.total_score));
+  await db.query(
+    "UPDATE student_results SET class_position=0,total_students=0 WHERE class_id=? AND session_id=? AND term_id=?",
+    [classId, sessionId, termId]
+  );
+  const ranks = new Map();
   let rank = 0;
   let previousKey = null;
-  const standings = rows.map((row, index) => {
+  for (let index = 0; index < completeRows.length; index++) {
+    const row = completeRows[index];
     const key = `${Number(row.average_score).toFixed(2)}:${Number(row.total_score).toFixed(2)}`;
-    if (key !== previousKey) rank = index + 1;
+    if (key !== previousKey) rank += 1;
     previousKey = key;
-    return { ...row, class_position: rank, total_score: Number(row.total_score), average_score: Number(row.average_score), gpa: Number(row.gpa) };
+    ranks.set(Number(row.student_id), rank);
+    if (row.result_id) {
+      await db.query(
+        "UPDATE student_results SET class_position=?,total_students=? WHERE result_id=?",
+        [rank, completeRows.length, row.result_id]
+      );
+    }
+  }
+  const standings = rows.map((row) => {
+    const applicableCount = Number(row.applicable_subject_count);
+    const completedCount = Number(row.completed_subject_count);
+    const complete = applicableCount > 0 && completedCount === applicableCount;
+    return {
+      ...row,
+      total_score: Number(Number(row.total_score || 0).toFixed(2)),
+      average_score: row.average_score === null ? null : Number(Number(row.average_score).toFixed(2)),
+      applicable_subject_count: applicableCount,
+      completed_subject_count: completedCount,
+      pending_subject_count: Math.max(0, applicableCount - completedCount),
+      not_offered_subject_count: Number(row.not_offered_subject_count),
+      completion_status: complete ? "complete" : "incomplete",
+      class_position: complete ? ranks.get(Number(row.student_id)) : null,
+    };
   });
   return {
     classId,
     sessionId,
     termId,
-    requiredSubjectCount: subjectCount,
+    requiredSubjectCount: rows.reduce((max, row) => Math.max(max, Number(row.applicable_subject_count) + Number(row.not_offered_subject_count)), 0),
     standings,
   };
 }
@@ -296,4 +494,4 @@ async function setActivePeriod(sessionId, termId, adminId) {
   return getActivePeriod();
 }
 
-module.exports = { listClasses, loginClass, getActivePeriod, getTeacherContext, listStudents, listClassSubjects, getStudentScores, saveStudentScores, getStudentResults, getClassStandings, setActivePeriod, fail };
+module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, loginClass, getActivePeriod, getTeacherContext, listStudents, listClassSubjects, saveStudentPassport, getStudentScores, saveStudentScores, getStudentResults, getClassStandings, setActivePeriod, fail };

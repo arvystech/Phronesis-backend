@@ -1,5 +1,52 @@
 const studentsModel = require("./students.model");
 
+async function createStudent(req, res) {
+  const body = req.body || {};
+  const fields = ["admission_number", "first_name", "last_name"];
+  const values = {};
+  for (const field of fields) {
+    const value = body[field];
+    if (typeof value !== "string" || !value.trim()) {
+      return res.status(422).json({ success: false, code: "INVALID_STUDENT_DETAILS", message: `${field} is required.` });
+    }
+    const max = field === "admission_number" ? 50 : 50;
+    if (value.trim().length > max) return res.status(422).json({ success: false, code: "INVALID_STUDENT_DETAILS", message: `${field} must be ${max} characters or fewer.` });
+    values[field] = value.trim();
+  }
+
+  const middleName = body.middle_name;
+  if (middleName !== undefined && middleName !== null && typeof middleName !== "string") {
+    return res.status(422).json({ success: false, code: "INVALID_STUDENT_DETAILS", message: "middle_name must be text or null." });
+  }
+  if (typeof middleName === "string" && middleName.trim().length > 50) {
+    return res.status(422).json({ success: false, code: "INVALID_STUDENT_DETAILS", message: "middle_name must be 50 characters or fewer." });
+  }
+
+  const classId = Number(body.class_id);
+  if (!Number.isSafeInteger(classId) || classId < 1) {
+    return res.status(422).json({ success: false, code: "INVALID_CLASS", message: "A valid class_id is required." });
+  }
+  if (body.password !== undefined && (typeof body.password !== "string" || !body.password.length || body.password.length > 128)) {
+    return res.status(422).json({ success: false, code: "INVALID_PASSWORD", message: "password must be a non-empty string of at most 128 characters." });
+  }
+
+  try {
+    const student = await studentsModel.createStudent({
+      ...values,
+      middle_name: typeof middleName === "string" ? middleName.trim() : "",
+      class_id: classId,
+      password: body.password,
+      uses_default_password: body.password === undefined,
+    });
+    return res.status(201).json({ success: true, student, message: "Student registered successfully." });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ success: false, code: "ADMISSION_NUMBER_EXISTS", message: "A student with this admission number already exists." });
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[adminStudentsController] createStudent:", error);
+    return res.status(500).json({ success: false, message: "Unable to register student." });
+  }
+}
+
 async function listStudents(req, res) {
   try {
     const data = await studentsModel.listStudents(req.query);
@@ -112,4 +159,4 @@ async function updateStudentDetails(req, res) {
   }
 }
 
-module.exports = { listStudents, getStudent, updateStudentClass, updateStudentDetails };
+module.exports = { createStudent, listStudents, getStudent, updateStudentClass, updateStudentDetails };

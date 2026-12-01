@@ -1,11 +1,136 @@
 const jwt = require("jsonwebtoken");
+const fs = require("fs");
+const path = require("path");
 const model = require("./results.model");
+const upload = require("../../middlewares/multer");
+
+const passportUpload = upload.single("passport");
+
+function handlePassportUpload(req, res, next) {
+  passportUpload(req, res, (error) => {
+    if (!error) return next();
+    const message = error.code === "LIMIT_FILE_SIZE"
+      ? "Passport image must be 5 MB or smaller."
+      : error.code === "INVALID_FILE_TYPE"
+        ? error.message
+        : "Unable to receive the passport image.";
+    return res.status(400).json({ success: false, code: error.code || "INVALID_UPLOAD", message });
+  });
+}
+
+function detectImageExtension(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return ".jpg";
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return ".png";
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return ".webp";
+  return null;
+}
+
+async function removeUploadedFile(filePath) {
+  if (!filePath) return;
+  try { await fs.promises.unlink(filePath); }
+  catch (error) { if (error.code !== "ENOENT") console.error("[results] failed to remove passport image:", error); }
+}
+
+async function removeOldPassport(filename) {
+  if (typeof filename !== "string" || filename === "NULL") return;
+  // Existing uploads use UUID filenames. Only remove those known local names;
+  // never interpret a stored URL or arbitrary path as a filesystem path.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpe?g|png|webp)$/i.test(filename)) return;
+  const uploadDir = path.resolve(__dirname, "../../../frontend/uploads");
+  await removeUploadedFile(path.join(uploadDir, filename));
+}
+
+async function uploadPassport(req, res) {
+  const studentId = Number(req.params.studentId);
+  if (!Number.isSafeInteger(studentId) || studentId < 1) {
+    await removeUploadedFile(req.file?.path);
+    return res.status(400).json({ success: false, code: "INVALID_STUDENT_ID", message: "A valid student ID is required." });
+  }
+  if (!req.file) return res.status(400).json({ success: false, code: "PASSPORT_REQUIRED", message: "Choose a passport image to upload." });
+
+  let filename;
+  let finalPath;
+  try {
+    const content = await fs.promises.readFile(req.file.path);
+    const extension = detectImageExtension(content);
+    if (!extension) {
+      await removeUploadedFile(req.file.path);
+      return res.status(400).json({ success: false, code: "INVALID_IMAGE_CONTENT", message: "The uploaded file is not a valid JPEG, PNG, or WebP image." });
+    }
+
+    const uploadDir = path.resolve(__dirname, "../../../frontend/uploads");
+    filename = `${path.parse(req.file.filename).name}${extension}`;
+    finalPath = path.join(uploadDir, filename);
+    if (finalPath !== req.file.path) await fs.promises.rename(req.file.path, finalPath);
+
+    const saved = await model.saveStudentPassport(req.resultsTeacher.classId, studentId, filename);
+    await removeOldPassport(saved.oldProfilePic);
+    return res.json({
+      success: true,
+      message: "Student passport uploaded successfully.",
+      studentId,
+      classId: req.resultsTeacher.classId,
+      profilePic: filename,
+      passportUrl: `/uploads/${filename}`,
+      filePath: `/uploads/${filename}`,
+    });
+  } catch (error) {
+    await Promise.all([removeUploadedFile(finalPath), removeUploadedFile(req.file.path)]);
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] passport upload:", error);
+    return res.status(500).json({ success: false, message: "Unable to save the student passport." });
+  }
+}
 
 async function listClasses(_req, res) {
   try { return res.json({ success: true, classes: await model.listClasses() }); }
   catch (error) {
     console.error("[results] list classes:", error);
     return res.status(500).json({ success: false, message: "Unable to load classes." });
+  }
+}
+
+async function listAcademicSessions(_req, res) {
+  try { return res.json({ success: true, sessions: await model.listAcademicSessions() }); }
+  catch (error) {
+    console.error("[results] list sessions:", error);
+    return res.status(500).json({ success: false, message: "Unable to load academic sessions." });
+  }
+}
+
+async function listAcademicTerms(_req, res) {
+  try { return res.json({ success: true, terms: await model.listAcademicTerms() }); }
+  catch (error) {
+    console.error("[results] list terms:", error);
+    return res.status(500).json({ success: false, message: "Unable to load academic terms." });
+  }
+}
+
+async function createAcademicSession(req, res) {
+  try { return res.status(201).json({ success: true, session: await model.createAcademicSession(req.body?.sessionName ?? req.body?.session_name) }); }
+  catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] create session:", error);
+    return res.status(500).json({ success: false, message: "Unable to create academic session." });
+  }
+}
+
+async function createAcademicTerm(req, res) {
+  try { return res.status(201).json({ success: true, term: await model.createAcademicTerm(req.body?.termName ?? req.body?.term_name) }); }
+  catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] create term:", error);
+    return res.status(500).json({ success: false, message: "Unable to create academic term." });
+  }
+}
+
+async function getAdminActivePeriod(_req, res) {
+  try {
+    const period = await model.getActivePeriod();
+    return res.json({ success: true, period });
+  } catch (error) {
+    console.error("[results] get active period:", error);
+    return res.status(500).json({ success: false, message: "Unable to load the active academic period." });
   }
 }
 
@@ -82,15 +207,23 @@ function requestPeriod(req, res) {
   return { sessionId, termId };
 }
 
-function validScores(scores) {
-  if (!Array.isArray(scores) || !scores.length) return "scores must be a non-empty array.";
+function validScores(scores, notOfferedSubjectIds) {
+  if (!Array.isArray(scores)) return "scores must be an array.";
+  if (notOfferedSubjectIds !== undefined && !Array.isArray(notOfferedSubjectIds)) return "notOfferedSubjectIds must be an array.";
+  const notOffered = notOfferedSubjectIds || [];
+  const notOfferedSeen = new Set();
+  for (const subjectId of notOffered) {
+    const id = Number(subjectId);
+    if (!Number.isSafeInteger(id) || id < 1 || notOfferedSeen.has(id)) return "notOfferedSubjectIds must contain unique positive subject IDs.";
+    notOfferedSeen.add(id);
+  }
   const seen = new Set();
   for (const score of scores) {
     const subjectId = Number(score?.subjectId);
     if (!Number.isSafeInteger(subjectId) || subjectId < 1 || seen.has(subjectId)) return "Each score needs a unique valid subjectId.";
     seen.add(subjectId);
     for (const [field, max] of [["ca1", 10], ["ca2", 10], ["ca3", 10], ["examination", 70]]) {
-      const value = score[field];
+      const value = score?.[field];
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) return `${field} must be a number from 0 to ${max}.`;
     }
   }
@@ -113,10 +246,17 @@ async function getScores(req, res) {
 async function saveScores(req, res) {
   const period = requestPeriod(req, res);
   if (!period) return;
-  const validationError = validScores(req.body?.scores);
+  const hasTeacherComment = Object.prototype.hasOwnProperty.call(req.body || {}, "teacherComment");
+  const teacherComment = req.body?.teacherComment;
+  if (hasTeacherComment && (typeof teacherComment !== "string" || teacherComment.length > 500)) {
+    return res.status(422).json({ success: false, code: "INVALID_TEACHER_COMMENT", message: "teacherComment must be text of 500 characters or fewer." });
+  }
+  const scores = req.body?.scores ?? (hasTeacherComment ? [] : undefined);
+  const notOfferedSubjectIds = req.body?.notOfferedSubjectIds ?? [];
+  const validationError = validScores(scores, notOfferedSubjectIds);
   if (validationError) return res.status(422).json({ success: false, code: "INVALID_SCORES", message: validationError });
   try {
-    const result = await model.saveStudentScores(req.resultsTeacher.classId, req.params.studentId, period.sessionId, period.termId, req.body.scores);
+    const result = await model.saveStudentScores(req.resultsTeacher.classId, req.params.studentId, period.sessionId, period.termId, scores, notOfferedSubjectIds, hasTeacherComment ? teacherComment : undefined);
     return res.json({ success: true, ...result, message: "Student scores saved." });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
@@ -162,4 +302,4 @@ async function setActivePeriod(req, res) {
   }
 }
 
-module.exports = { listClasses, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, setActivePeriod };
+module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, getAdminActivePeriod, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, setActivePeriod, handlePassportUpload, uploadPassport };

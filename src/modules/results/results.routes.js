@@ -22,6 +22,7 @@ for (const prefix of ["/results", "/api-proxy/results"]) {
 
   router.get(`${prefix}/classes/:classId/students`, requireResultsTeacher, requireOwnResultsClass, controller.listStudents);
   router.get(`${prefix}/classes/:classId/subjects`, requireResultsTeacher, requireOwnResultsClass, controller.listSubjects);
+  router.post(`${prefix}/classes/:classId/students/:studentId/passport`, requireResultsTeacher, requireOwnResultsClass, controller.handlePassportUpload, controller.uploadPassport);
   router.get(`${prefix}/classes/:classId/students/:studentId/scores`, requireResultsTeacher, requireOwnResultsClass, controller.getScores);
   router.put(`${prefix}/classes/:classId/students/:studentId/scores`, requireResultsTeacher, requireOwnResultsClass, controller.saveScores);
   router.get(`${prefix}/classes/:classId/standings`, requireResultsTeacher, requireOwnResultsClass, controller.standings);
@@ -30,5 +31,16 @@ for (const prefix of ["/results", "/api-proxy/results"]) {
 
 router.put("/results/admin/active-period", requireAuth, verifyRole("admin"), controller.setActivePeriod);
 router.put("/api-proxy/results/admin/active-period", requireAuth, verifyRole("admin"), controller.setActivePeriod);
+router.get("/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
+router.get("/api-proxy/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
+router.get("/api-proxy/results/admin/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
+router.get("/admin/results/sessions", requireAuth, verifyRole("admin"), controller.listAcademicSessions);
+router.post("/admin/results/sessions", requireAuth, verifyRole("admin"), controller.createAcademicSession);
+router.get("/api-proxy/admin/results/sessions", requireAuth, verifyRole("admin"), controller.listAcademicSessions);
+router.post("/api-proxy/admin/results/sessions", requireAuth, verifyRole("admin"), controller.createAcademicSession);
+router.get("/admin/results/terms", requireAuth, verifyRole("admin"), controller.listAcademicTerms);
+router.post("/admin/results/terms", requireAuth, verifyRole("admin"), controller.createAcademicTerm);
+router.get("/api-proxy/admin/results/terms", requireAuth, verifyRole("admin"), controller.listAcademicTerms);
+router.post("/api-proxy/admin/results/terms", requireAuth, verifyRole("admin"), controller.createAcademicTerm);
 
 module.exports = router;

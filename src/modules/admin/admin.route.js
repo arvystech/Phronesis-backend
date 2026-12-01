@@ -35,11 +35,13 @@ router.put("/api-proxy/subjects/:subjectId/classes", requireAuth, verifyRole("ad
 router.get("/admin/staff/:id", getDetailById);
 router.get("/admin/staff/:id/attendance", getAttendanceById);
 router.get("/admin/students", studentsController.listStudents);
+router.post("/admin/students", idempotency(), studentsController.createStudent);
 router.get("/admin/students/:studentId", studentsController.getStudent);
 router.put("/admin/students/:studentId", studentsController.updateStudentDetails);
 router.patch("/admin/students/:studentId", studentsController.updateStudentDetails);
 router.patch("/admin/students/:studentId/class", studentsController.updateStudentClass);
 router.get("/api-proxy/admin/students", requireAuth, verifyRole("admin"), studentsController.listStudents);
+router.post("/api-proxy/admin/students", requireAuth, verifyRole("admin"), idempotency(), studentsController.createStudent);
 router.get("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.getStudent);
 router.put("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.updateStudentDetails);
 router.patch("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.updateStudentDetails);
