@@ -8,7 +8,7 @@ const { requireResultsTeacher, requireOwnResultsClass } = require("../../middlew
 const router = express.Router();
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: 500,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, statusCode: 429, code: "TOO_MANY_LOGIN_ATTEMPTS", message: "Too many login attempts. Try again later." },
