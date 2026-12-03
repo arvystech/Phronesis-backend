@@ -159,4 +159,24 @@ async function updateStudentDetails(req, res) {
   }
 }
 
-module.exports = { createStudent, listStudents, getStudent, updateStudentClass, updateStudentDetails };
+async function softDeleteStudent(req, res) {
+  const studentId = Number(req.params.studentId);
+  if (!Number.isSafeInteger(studentId) || studentId < 1) {
+    return res.status(400).json({ success: false, code: "INVALID_STUDENT_ID", message: "A valid student ID is required." });
+  }
+  try {
+    const result = await studentsModel.softDeleteStudent(studentId);
+    if (!result) return res.status(404).json({ success: false, code: "STUDENT_NOT_FOUND", message: "Student not found." });
+    return res.json({
+      success: true,
+      student: result.student,
+      alreadyDeleted: result.alreadyDeleted,
+      message: result.alreadyDeleted ? "Student is already soft-deleted." : "Student soft-deleted successfully.",
+    });
+  } catch (error) {
+    console.error("[adminStudentsController] softDeleteStudent:", error);
+    return res.status(500).json({ success: false, message: "Unable to delete the student." });
+  }
+}
+
+module.exports = { createStudent, listStudents, getStudent, updateStudentClass, updateStudentDetails, softDeleteStudent };

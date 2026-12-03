@@ -339,4 +339,60 @@ async function setActivePeriod(req, res) {
   }
 }
 
-module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, getAdminActivePeriod, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, getResumptionDate, updateResumptionDate, setActivePeriod, handlePassportUpload, uploadPassport };
+async function updateReportCardDetails(req, res) {
+  const classId = Number(req.params.classId);
+  const studentId = Number(req.params.studentId);
+  const sessionId = Number(req.body?.sessionId);
+  const termId = Number(req.body?.termId);
+  if (![classId, studentId, sessionId, termId].every((value) => Number.isSafeInteger(value) && value > 0)) {
+    return res.status(422).json({ success: false, code: "INVALID_REPORT_PERIOD", message: "Valid classId, studentId, sessionId, and termId are required." });
+  }
+
+  const body = req.body || {};
+  const updates = {};
+  if (Object.prototype.hasOwnProperty.call(body, "administratorRemark")) {
+    if (body.administratorRemark !== null && typeof body.administratorRemark !== "string") {
+      return res.status(422).json({ success: false, code: "INVALID_ADMINISTRATOR_REMARK", message: "administratorRemark must be text or null." });
+    }
+    const value = typeof body.administratorRemark === "string" ? body.administratorRemark.trim() : null;
+    if (value && value.length > 500) {
+      return res.status(422).json({ success: false, code: "INVALID_ADMINISTRATOR_REMARK", message: "administratorRemark must be 500 characters or fewer." });
+    }
+    updates.administratorRemark = value || null;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "promotionDecision")) {
+    if (typeof body.promotionDecision !== "string") {
+      return res.status(422).json({ success: false, code: "INVALID_PROMOTION_DECISION", message: "promotionDecision must be text." });
+    }
+    const value = body.promotionDecision.trim();
+    if (!value || value.length > 50) {
+      return res.status(422).json({ success: false, code: "INVALID_PROMOTION_DECISION", message: "promotionDecision is required and must be 50 characters or fewer." });
+    }
+    updates.promotionDecision = value;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "nextTermFee")) {
+    if (body.nextTermFee === null || body.nextTermFee === "") {
+      updates.nextTermFee = null;
+    } else {
+      const rawFee = String(body.nextTermFee);
+      if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(rawFee)) {
+        return res.status(422).json({ success: false, code: "INVALID_NEXT_TERM_FEE", message: "nextTermFee must be a non-negative amount with up to two decimal places, or null." });
+      }
+      updates.nextTermFee = Number(rawFee);
+    }
+  }
+  if (!Object.keys(updates).length) {
+    return res.status(422).json({ success: false, code: "NO_REPORT_CARD_FIELDS", message: "Provide at least one report card field to update." });
+  }
+
+  try {
+    const reportCardDetails = await model.updateReportCardDetails(classId, studentId, sessionId, termId, updates);
+    return res.json({ success: true, reportCardDetails, message: "Report card details updated." });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] update report card details:", error);
+    return res.status(500).json({ success: false, message: "Unable to update report card details." });
+  }
+}
+
+module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, getAdminActivePeriod, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, getResumptionDate, updateResumptionDate, setActivePeriod, updateReportCardDetails, handlePassportUpload, uploadPassport };

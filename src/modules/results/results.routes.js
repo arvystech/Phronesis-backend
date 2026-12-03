@@ -31,6 +31,8 @@ for (const prefix of ["/results", "/api-proxy/results"]) {
 
 router.put("/results/admin/active-period", requireAuth, verifyRole("admin"), controller.setActivePeriod);
 router.put("/api-proxy/results/admin/active-period", requireAuth, verifyRole("admin"), controller.setActivePeriod);
+router.patch("/admin/results/classes/:classId/students/:studentId/report-card", requireAuth, verifyRole("admin"), controller.updateReportCardDetails);
+router.patch("/api-proxy/admin/results/classes/:classId/students/:studentId/report-card", requireAuth, verifyRole("admin"), controller.updateReportCardDetails);
 router.get("/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
 router.get("/api-proxy/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
 router.get("/api-proxy/results/admin/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);

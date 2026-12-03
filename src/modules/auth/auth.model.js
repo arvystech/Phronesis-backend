@@ -8,7 +8,7 @@ const connection = require("../../config/dbConnection");
 const getStudentByAdmissionNumber = async (admissionNumber) => {
   try {
     const [student] = await connection.query(
-      `SELECT * FROM students WHERE admission_number = ?`,
+      `SELECT * FROM students WHERE admission_number = ? AND status='Active'`,
       [admissionNumber],
     );
     return student[0] || null

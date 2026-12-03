@@ -6,12 +6,13 @@ async function generatePins(req, res) {
     return res.status(422).json({ success: false, code: "INVALID_QUANTITY", message: "quantity must be a whole number from 1 to 500." });
   }
   try {
+    res.setHeader("Cache-Control", "no-store, private");
     const generated = await model.createPins({ quantity, adminId: req.user.id });
     return res.status(201).json({
       success: true,
       count: generated.pins.length,
       pins: generated.pins,
-      message: "PINs generated. Copy and securely distribute them now; the PIN values will not be shown again.",
+      message: "PINs generated and saved. You can view and print them from the admin PIN list.",
     });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
@@ -22,11 +23,22 @@ async function generatePins(req, res) {
 
 async function listPins(req, res) {
   try {
+    res.setHeader("Cache-Control", "no-store, private");
     const data = await model.listPins(req.query);
     return res.json({ success: true, ...data });
   } catch (error) {
     console.error("[resultChecker] listPins:", error);
     return res.status(500).json({ success: false, message: "Unable to load result checker PINs." });
+  }
+}
+
+async function getPeriods(_req, res) {
+  try {
+    const periods = await model.getPeriods();
+    return res.json({ success: true, ...periods });
+  } catch (error) {
+    console.error("[resultChecker] getPeriods:", error);
+    return res.status(500).json({ success: false, message: "Unable to load academic sessions and terms." });
   }
 }
 
@@ -90,4 +102,4 @@ async function checkPin(req, res) {
   }
 }
 
-module.exports = { generatePins, listPins, revokePin, checkPin };
+module.exports = { generatePins, listPins, getPeriods, revokePin, checkPin };

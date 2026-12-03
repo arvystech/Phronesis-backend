@@ -14,6 +14,8 @@ async function main() {
       CREATE TABLE IF NOT EXISTS result_checker_pins (
         pin_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         pin_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        pin_value VARCHAR(64) NULL,
+        pin_encrypted TEXT NULL,
         status ENUM('unused','used','revoked') NOT NULL DEFAULT 'unused',
         session_id INT NULL,
         term_id INT NULL,
@@ -35,6 +37,26 @@ async function main() {
         CONSTRAINT fk_result_checker_revoked_by FOREIGN KEY(revoked_by) REFERENCES admin(admin_id) ON DELETE SET NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
+    const [plainPinColumns] = await db.query(`
+      SELECT COLUMN_NAME
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'result_checker_pins'
+        AND COLUMN_NAME = 'pin_value'
+    `);
+    if (!plainPinColumns.length) {
+      await db.query("ALTER TABLE result_checker_pins ADD COLUMN pin_value VARCHAR(64) NULL AFTER pin_hash");
+    }
+    const [encryptedPinColumns] = await db.query(`
+      SELECT COLUMN_NAME
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'result_checker_pins'
+        AND COLUMN_NAME = 'pin_encrypted'
+    `);
+    if (!encryptedPinColumns.length) {
+      await db.query("ALTER TABLE result_checker_pins ADD COLUMN pin_encrypted TEXT NULL AFTER pin_value");
+    }
     // Upgrade databases where this table was created before anonymous PIN
     // generation was enabled. MySQL foreign keys allow NULL values.
     const [creatorColumns] = await db.query(`

@@ -30,6 +30,8 @@ const pinGenerationLimiter = rateLimit({
 
 router.post("/result-checker/check", checkLimiter, controller.checkPin);
 router.post("/api-proxy/result-checker/check", checkLimiter, controller.checkPin);
+router.get("/result-checker/periods", controller.getPeriods);
+router.get("/api-proxy/result-checker/periods", controller.getPeriods);
 
 router.post("/admin/result-checker/pins", requireAuth, verifyRole("admin"), controller.generatePins);
 router.post("/api-proxy/admin/result-checker/pins", requireAuth, verifyRole("admin"), pinGenerationLimiter, controller.generatePins);

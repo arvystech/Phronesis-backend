@@ -39,5 +39,28 @@ const getAdminByEmail = async (email) => {
     }
 }
 
+const changeAdminPassword = async (adminId, currentPassword, newPassword) => {
+    const [rows] = await connection.query(
+        `SELECT password FROM admin WHERE admin_id = ? LIMIT 1`,
+        [adminId]
+    );
+    const admin = rows[0];
+    if (!admin) return { outcome: "not_found" };
 
-module.exports = { createAdmin, getAdminById, getAdminByEmail, };
+    const currentMatches = await bcrypt.compare(currentPassword, admin.password);
+    if (!currentMatches) return { outcome: "incorrect_current_password" };
+
+    const samePassword = await bcrypt.compare(newPassword, admin.password);
+    if (samePassword) return { outcome: "same_password" };
+
+    const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    const [result] = await connection.query(
+        `UPDATE admin SET password = ? WHERE admin_id = ? AND password = ?`,
+        [hashedPassword, adminId, admin.password]
+    );
+    if (!result.affectedRows) return { outcome: "concurrent_change" };
+    return { outcome: "updated" };
+}
+
+
+module.exports = { createAdmin, getAdminById, getAdminByEmail, changeAdminPassword };

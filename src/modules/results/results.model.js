@@ -1,5 +1,6 @@
 const db = require("../../config/dbConnection");
 const bcrypt = require("bcrypt");
+const { remarkForResultId } = require("./reportCardRemarks");
 
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
 const CLASS_AVERAGE_CACHE_MS = 10_000;
@@ -151,7 +152,7 @@ async function getTeacherContext(classId, sessionId, termId) {
 async function listStudents(classId) {
   const [rows] = await db.query(
     `SELECT student_id,admission_number,first_name,middle_name,last_name,class_id,status,profile_pic
-     FROM students WHERE class_id=? ORDER BY last_name,first_name,student_id`,
+     FROM students WHERE class_id=? AND status<>'Deleted' ORDER BY last_name,first_name,student_id`,
     [classId]
   );
   return rows;
@@ -173,7 +174,7 @@ async function getClassStudent(classId, studentId, conn = db) {
             st.class_id,st.status,st.profile_pic,c.class_name,
             (SELECT COUNT(*) FROM students enrolled WHERE enrolled.class_id=st.class_id) AS class_size
      FROM students st JOIN classes c ON c.class_id=st.class_id
-     WHERE st.student_id=? AND st.class_id=?`,
+     WHERE st.student_id=? AND st.class_id=? AND st.status<>'Deleted'`,
     [studentId, classId]
   );
   return rows[0] || null;
@@ -366,6 +367,12 @@ async function saveStudentScores(classId, studentId, sessionId, termId, scores, 
       );
       resultId = insert.insertId;
     }
+    if (resultId) {
+      await conn.query(
+        "UPDATE student_results SET administrator_remark=COALESCE(NULLIF(administrator_remark,''),?) WHERE result_id=?",
+        [remarkForResultId(resultId), resultId]
+      );
+    }
     if (resultId && hasTeacherComment) {
       await conn.query("UPDATE student_results SET teacher_comment=? WHERE result_id=?", [teacherComment, resultId]);
     }
@@ -495,13 +502,20 @@ async function getStudentResults(classId, studentId, sessionId, termId, studentO
       finalTotal: scored && row.finalTotal !== null ? Number(row.finalTotal) : null,
       classAverage: classAverages.get(Number(row.subject_id)) ?? null,
       firstTest: scored && row.ca1 !== null ? Number(row.ca1) : null,
+      firstTestMaximum: 10,
       secondTest: scored && row.ca2 !== null ? Number(row.ca2) : null,
+      secondTestMaximum: 10,
       thirdTest: scored && row.ca3 !== null ? Number(row.ca3) : null,
+      assessment: scored && row.ca3 !== null ? Number(row.ca3) : null,
+      assessmentMaximum: 10,
       exam: scored && row.examination !== null ? Number(row.examination) : null,
+      examinationMaximum: 70,
       total: scored && row.finalTotal !== null ? Number(row.finalTotal) : null,
+      totalMaximum: 100,
       studentAverage: scored && row.finalTotal !== null ? Number(row.finalTotal) : null,
       grade: scored ? calculateGrade(Number(row.finalTotal)) : null,
       remarks: scored ? gradeRemark(calculateGrade(Number(row.finalTotal))) : null,
+      remark: scored ? gradeRemark(calculateGrade(Number(row.finalTotal))) : null,
     };
   });
   const computedSummary = await getResultSummaryForPeriod(classId, studentId, sessionId, termId);
@@ -513,12 +527,15 @@ async function getStudentResults(classId, studentId, sessionId, termId, studentO
 
 async function getStudentResultsForPin(studentId, sessionId, termId) {
   const [resultRows] = await db.query(
-    `SELECT sr.class_id,st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,
-            st.status,st.profile_pic,c.class_name,
-            (SELECT COUNT(*) FROM students enrolled WHERE enrolled.class_id=sr.class_id) AS class_size
+    `SELECT sr.class_id,sr.administrator_remark,sr.promotion_decision,sr.next_term_fee,
+            st.student_id,st.admission_number,st.first_name,st.middle_name,st.last_name,
+            st.gender,st.status,st.profile_pic,c.class_name,
+            CONCAT_WS(' ',ct.first_name,NULLIF(ct.other_names,''),ct.last_name) AS class_teacher_name,
+            (SELECT COUNT(*) FROM students enrolled WHERE enrolled.class_id=sr.class_id AND enrolled.status<>'Deleted') AS class_size
      FROM student_results sr
      JOIN students st ON st.student_id=sr.student_id
      JOIN classes c ON c.class_id=sr.class_id
+     LEFT JOIN staff ct ON ct.id=c.class_teacher_id
      WHERE sr.student_id=? AND sr.session_id=? AND sr.term_id=? LIMIT 1`,
     [studentId, sessionId, termId]
   );
@@ -605,4 +622,37 @@ async function setActivePeriod(sessionId, termId, adminId) {
   return getActivePeriod();
 }
 
-module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, loginClass, getActivePeriod, getReportPeriod, getPeriodSettings, setResumptionDate, getTeacherContext, listStudents, listClassSubjects, saveStudentPassport, getStudentScores, saveStudentScores, getStudentResults, getStudentResultsForPin, getClassStandings, setActivePeriod, fail };
+async function updateReportCardDetails(classId, studentId, sessionId, termId, updates) {
+  const [rows] = await db.query(
+    `SELECT result_id FROM student_results
+     WHERE class_id=? AND student_id=? AND session_id=? AND term_id=? LIMIT 1`,
+    [classId, studentId, sessionId, termId]
+  );
+  if (!rows.length) throw fail(404, "RESULT_NOT_FOUND", "No result record exists for this student and academic period.");
+
+  const columns = {
+    administratorRemark: "administrator_remark",
+    promotionDecision: "promotion_decision",
+    nextTermFee: "next_term_fee",
+  };
+  const fields = Object.keys(updates);
+  if (fields.length) {
+    const setClause = fields.map((field) => `\`${columns[field]}\`=?`).join(",");
+    await db.query(
+      `UPDATE student_results SET ${setClause} WHERE result_id=?`,
+      [...fields.map((field) => updates[field]), rows[0].result_id]
+    );
+  }
+  const [[details]] = await db.query(
+    "SELECT administrator_remark,promotion_decision,next_term_fee FROM student_results WHERE result_id=?",
+    [rows[0].result_id]
+  );
+  return {
+    resultId: Number(rows[0].result_id),
+    administratorRemark: details.administrator_remark,
+    promotionDecision: details.promotion_decision,
+    nextTermFee: details.next_term_fee == null ? null : Number(details.next_term_fee),
+  };
+}
+
+module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, loginClass, getActivePeriod, getReportPeriod, getPeriodSettings, setResumptionDate, getTeacherContext, listStudents, listClassSubjects, saveStudentPassport, getStudentScores, saveStudentScores, getStudentResults, getStudentResultsForPin, getClassStandings, setActivePeriod, updateReportCardDetails, fail };

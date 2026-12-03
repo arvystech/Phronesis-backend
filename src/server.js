@@ -8,7 +8,6 @@ if (require.main === module && process.env.NODE_ENV === "production" && !resultC
   console.error("[resultChecker] Refusing production startup: set RESULT_CHECKER_REDIS_URL so result-check limits are shared and survive restarts.");
   process.exit(1);
 }
-
 const app = require("./app");
 
 let serverInstance = null;

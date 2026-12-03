@@ -26,6 +26,10 @@ async function listStudents(filters = {}) {
   if (filters.status !== undefined && filters.status !== "") {
     where.push("st.status=?");
     params.push(filters.status);
+  } else {
+    // Keep soft-deleted students out of the normal roster while allowing
+    // admins to retrieve them explicitly with ?status=Deleted.
+    where.push("st.status<>'Deleted'");
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const [countRows] = await db.query(
@@ -111,4 +115,14 @@ async function updateStudentDetails(studentId, updates) {
   return getStudentById(studentId);
 }
 
-module.exports = { listStudents, getStudentById, createStudent, updateStudentClass, updateStudentDetails };
+async function softDeleteStudent(studentId) {
+  const [result] = await db.query(
+    "UPDATE students SET status='Deleted' WHERE student_id=? AND status<>'Deleted'",
+    [studentId]
+  );
+  const student = await getStudentById(studentId);
+  if (!student) return null;
+  return { student, alreadyDeleted: result.affectedRows === 0 };
+}
+
+module.exports = { listStudents, getStudentById, createStudent, updateStudentClass, updateStudentDetails, softDeleteStudent };

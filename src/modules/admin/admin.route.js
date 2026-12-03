@@ -12,6 +12,8 @@ const classesController = require("./classes.controller");
 const studentsController = require("./students.controller");
 
 router.use("/admin", requireAuth, verifyRole("admin"));
+router.patch("/admin/profile/password", adminController.changeAdminPassword);
+router.patch("/api-proxy/admin/profile/password", requireAuth, verifyRole("admin"), adminController.changeAdminPassword);
 
 // Classes management endpoints for the admin dashboard.
 router.get("/classes", requireAuth, verifyRole("admin"), classesController.listClasses);
@@ -44,12 +46,14 @@ router.get("/admin/students/:studentId", studentsController.getStudent);
 router.put("/admin/students/:studentId", studentsController.updateStudentDetails);
 router.patch("/admin/students/:studentId", studentsController.updateStudentDetails);
 router.patch("/admin/students/:studentId/class", studentsController.updateStudentClass);
+router.delete("/admin/students/:studentId", studentsController.softDeleteStudent);
 router.get("/api-proxy/admin/students", requireAuth, verifyRole("admin"), studentsController.listStudents);
 router.post("/api-proxy/admin/students", requireAuth, verifyRole("admin"), idempotency(), studentsController.createStudent);
 router.get("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.getStudent);
 router.put("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.updateStudentDetails);
 router.patch("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.updateStudentDetails);
 router.patch("/api-proxy/admin/students/:studentId/class", requireAuth, verifyRole("admin"), studentsController.updateStudentClass);
+router.delete("/api-proxy/admin/students/:studentId", requireAuth, verifyRole("admin"), studentsController.softDeleteStudent);
 
 router.route("/admin/staff")
     .get(getStaff);
