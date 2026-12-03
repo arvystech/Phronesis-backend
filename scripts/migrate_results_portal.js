@@ -56,6 +56,19 @@ async function main() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `);
     await db.query(`
+      CREATE TABLE IF NOT EXISTS results_period_settings (
+        session_id INT NOT NULL,
+        term_id INT NOT NULL,
+        resumption_date DATE NULL,
+        updated_by BIGINT UNSIGNED NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY(session_id,term_id),
+        CONSTRAINT fk_results_period_settings_session FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+        CONSTRAINT fk_results_period_settings_term FOREIGN KEY(term_id) REFERENCES terms(term_id) ON DELETE CASCADE,
+        CONSTRAINT fk_results_period_settings_admin FOREIGN KEY(updated_by) REFERENCES admin(admin_id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+    await db.query(`
       INSERT IGNORE INTO results_active_period(setting_id,session_id,term_id)
       SELECT 1,(SELECT MAX(session_id) FROM sessions),(SELECT MAX(term_id) FROM terms)
     `);

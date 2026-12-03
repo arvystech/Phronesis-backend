@@ -13,6 +13,7 @@
     "migrate:class-password": "node scripts/migrate_class_password.js",
     "migrate:results": "node scripts/migrate_results_portal.js",
     "migrate:results-period": "node scripts/migrate_results_academic_period.js",
+    "migrate:result-checker": "node scripts/migrate_result_checker_pins.js",
     "migrate:subject-classes": "node scripts/migrate_subject_classes.js",
     "cbt:sweep-expired": "node scripts/sweep_cbt_expired.js",
     "dev": "nodemon server.js"
@@ -34,6 +35,8 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
     "mysql2": "^3.22.3",
+    "rate-limit-redis": "^6.0.2",
+    "redis": "^5.12.5",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^14.0.1",
     "validator": "^13.15.35"

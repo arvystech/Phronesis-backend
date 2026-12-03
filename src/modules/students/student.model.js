@@ -178,6 +178,9 @@ const getResultSummary = async (studentId, sessionId, termId) => {
                          WHEN rs2.total_score>=60 THEN 3 WHEN rs2.total_score>=50 THEN 2
                          WHEN rs2.total_score>=40 THEN 1 ELSE 0 END)
          FROM result_subjects rs2 WHERE rs2.result_id=sr.result_id) AS cgpa,
+        (SELECT COUNT(*) FROM students st2 WHERE st2.class_id=sr.class_id) AS class_size,
+        (SELECT DATE_FORMAT(rps.resumption_date,'%Y-%m-%d') FROM results_period_settings rps
+         WHERE rps.session_id=sr.session_id AND rps.term_id=sr.term_id) AS resumption_date,
         s.session_name, 
         t.term_name,
         c.class_name
@@ -202,31 +205,66 @@ const getSubjectResults = async (resultId) => {
     `
       SELECT 
         rs.result_subject_id,
-        rs.result_id,
-        rs.subject_id,
+        sr.result_id,
+        s.subject_id,
         rs.ca_score,
         rs.mid_term_score,
         rs.exam_score,
         rs.total_score,
-        CASE WHEN rs.total_score>=80 THEN 'A' WHEN rs.total_score>=70 THEN 'B'
+        rs.ca1_score AS firstTest,
+        rs.ca2_score AS secondTest,
+        rs.ca3_score AS thirdTest,
+        rs.exam_score AS exam,
+        rs.total_score AS total,
+        rs.total_score AS studentAverage,
+        (SELECT AVG(rs2.total_score)
+         FROM result_subjects rs2
+         JOIN student_results sr2 ON sr2.result_id=rs2.result_id
+         LEFT JOIN result_subject_statuses rstat2 ON rstat2.student_id=sr2.student_id
+           AND rstat2.class_id=sr2.class_id AND rstat2.session_id=sr2.session_id
+           AND rstat2.term_id=sr2.term_id AND rstat2.subject_id=rs2.subject_id
+         WHERE sr2.class_id=sr.class_id AND sr2.session_id=sr.session_id
+           AND sr2.term_id=sr.term_id AND rs2.subject_id=rs.subject_id
+           AND rstat2.subject_id IS NULL) AS classAverage,
+        CASE WHEN rs.result_subject_id IS NULL THEN NULL
+             WHEN rs.total_score>=80 THEN 'A' WHEN rs.total_score>=70 THEN 'B'
              WHEN rs.total_score>=60 THEN 'C' WHEN rs.total_score>=50 THEN 'D'
              WHEN rs.total_score>=40 THEN 'E' ELSE 'F' END AS grade,
-        CASE WHEN rs.total_score>=80 THEN 'A' WHEN rs.total_score>=70 THEN 'B'
-             WHEN rs.total_score>=60 THEN 'C' WHEN rs.total_score>=50 THEN 'D'
-             WHEN rs.total_score>=40 THEN 'E' ELSE 'F' END AS subject_remarks,
+        CASE WHEN rs.result_subject_id IS NULL THEN NULL
+             WHEN rs.total_score>=80 THEN 'EXCELLENT' WHEN rs.total_score>=70 THEN 'VERY GOOD'
+             WHEN rs.total_score>=60 THEN 'GOOD' WHEN rs.total_score>=50 THEN 'PASS'
+             WHEN rs.total_score>=40 THEN 'FAIR' ELSE 'FAIL' END AS subject_remarks,
+        CASE WHEN rs.result_subject_id IS NULL THEN NULL
+             WHEN rs.total_score>=80 THEN 'EXCELLENT' WHEN rs.total_score>=70 THEN 'VERY GOOD'
+             WHEN rs.total_score>=60 THEN 'GOOD' WHEN rs.total_score>=50 THEN 'PASS'
+             WHEN rs.total_score>=40 THEN 'FAIR' ELSE 'FAIL' END AS remark,
+        CASE WHEN rstat.subject_id IS NOT NULL THEN 'not_offered'
+             WHEN rs.result_subject_id IS NOT NULL THEN 'scored' ELSE 'pending' END AS status,
         s.subject_name,
-        t.name AS teacher_name
-      FROM result_subjects rs
-      JOIN subjects s ON rs.subject_id = s.subject_id
-      LEFT JOIN student_results sr ON rs.result_id = sr.result_id
-      LEFT JOIN subject_teachers st ON (st.subject_id = rs.subject_id AND st.class_id = sr.class_id)
-      LEFT JOIN teachers t ON st.teacher_id = t.teacher_id
-      WHERE rs.result_id = ?
+        (SELECT t.name FROM subject_teachers st
+         JOIN teachers t ON t.teacher_id=st.teacher_id
+         WHERE st.subject_id=s.subject_id AND st.class_id=sr.class_id LIMIT 1) AS teacher_name
+      FROM student_results sr
+      JOIN subject_classes sc ON sc.class_id=sr.class_id
+      JOIN subjects s ON s.subject_id=sc.subject_id
+      LEFT JOIN result_subjects rs ON rs.result_id=sr.result_id AND rs.subject_id=s.subject_id
+      LEFT JOIN result_subject_statuses rstat ON rstat.student_id=sr.student_id AND rstat.class_id=sr.class_id
+        AND rstat.session_id=sr.session_id AND rstat.term_id=sr.term_id AND rstat.subject_id=s.subject_id
+      WHERE sr.result_id = ?
       ORDER BY s.subject_name ASC
       `,
     [resultId],
   );
-  return results;
+  return results.map((row) => ({
+    ...row,
+    firstTest: row.firstTest === null ? null : Number(row.firstTest),
+    secondTest: row.secondTest === null ? null : Number(row.secondTest),
+    thirdTest: row.thirdTest === null ? null : Number(row.thirdTest),
+    exam: row.exam === null ? null : Number(row.exam),
+    total: row.total === null ? null : Number(row.total),
+    studentAverage: row.studentAverage === null ? null : Number(row.studentAverage),
+    classAverage: row.classAverage === null ? null : Number(Number(row.classAverage).toFixed(2)),
+  }));
 }
 
 // ==========================================

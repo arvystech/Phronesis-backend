@@ -18,8 +18,16 @@ const adminRoutes = require("./modules/admin/admin.route")
 const staffRoutes = require("./modules/staff/staff.route")
 const cbtRoutes = require("./modules/cbt/cbt.routes")
 const resultsRoutes = require("./modules/results/results.routes")
+const resultCheckerRoutes = require("./modules/resultChecker/resultChecker.routes")
 
 const app = express();
+
+// Set TRUST_PROXY_HOPS to the exact number of trusted reverse proxies in the
+// deployed path so request IP-based limits see the originating client.
+const trustedProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS, 10);
+if (Number.isSafeInteger(trustedProxyHops) && trustedProxyHops >= 0 && trustedProxyHops <= 5) {
+  app.set("trust proxy", trustedProxyHops);
+}
 
 // Cross-Origin Resource Sharing (CORS) - Allow incoming requests specified origin
 const allowedOrigins = [
@@ -74,11 +82,15 @@ const csrfMiddleware = csrf({
 });
 
 app.use((req, res, next) => {
-  // Bypass CSRF for Swagger documentation, Swagger UI testing, and Bearer-authenticated API calls
+  // The result checker authenticates with its admission number and PIN in the
+  // request body; it does not use browser cookies or an authenticated session.
+  const isPublicResultCheck = req.method === "POST"
+    && ["/result-checker/check", "/api-proxy/result-checker/check"].includes(req.path);
+  // Bypass CSRF for token-authenticated or otherwise non-cookie-authenticated requests.
   const isSwagger = req.path.startsWith("/api-docs") || req.headers["x-swagger-request"] === "true";
   const isBearerAuth = req.headers.authorization && req.headers.authorization.startsWith("Bearer ");
 
-  if (isSwagger || isBearerAuth) {
+  if (isSwagger || isBearerAuth || isPublicResultCheck) {
     return next();
   }
 
@@ -138,6 +150,7 @@ app.use(adminRoutes)
 app.use(staffRoutes)
 app.use(cbtRoutes)
 app.use(resultsRoutes)
+app.use(resultCheckerRoutes)
 
 
 // ─── 404 API Handler

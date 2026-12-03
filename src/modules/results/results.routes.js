@@ -34,6 +34,10 @@ router.put("/api-proxy/results/admin/active-period", requireAuth, verifyRole("ad
 router.get("/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
 router.get("/api-proxy/admin/results/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
 router.get("/api-proxy/results/admin/active-period", requireAuth, verifyRole("admin"), controller.getAdminActivePeriod);
+router.get("/admin/results/resumption-date", requireAuth, verifyRole("admin"), controller.getResumptionDate);
+router.put("/admin/results/resumption-date", requireAuth, verifyRole("admin"), controller.updateResumptionDate);
+router.get("/api-proxy/admin/results/resumption-date", requireAuth, verifyRole("admin"), controller.getResumptionDate);
+router.put("/api-proxy/admin/results/resumption-date", requireAuth, verifyRole("admin"), controller.updateResumptionDate);
 router.get("/admin/results/sessions", requireAuth, verifyRole("admin"), controller.listAcademicSessions);
 router.post("/admin/results/sessions", requireAuth, verifyRole("admin"), controller.createAcademicSession);
 router.get("/api-proxy/admin/results/sessions", requireAuth, verifyRole("admin"), controller.listAcademicSessions);

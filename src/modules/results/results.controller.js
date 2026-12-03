@@ -286,6 +286,43 @@ async function studentResults(req, res) {
   }
 }
 
+async function getResumptionDate(req, res) {
+  try {
+    const activePeriod = await model.getActivePeriod();
+    const sessionId = Number(req.query.sessionId ?? activePeriod?.session_id);
+    const termId = Number(req.query.termId ?? activePeriod?.term_id);
+    if (!Number.isSafeInteger(sessionId) || sessionId < 1 || !Number.isSafeInteger(termId) || termId < 1) {
+      return res.status(422).json({ success: false, code: "INVALID_PERIOD", message: "Provide valid sessionId and termId, or configure an active academic period." });
+    }
+    const period = await model.getPeriodSettings(sessionId, termId);
+    return res.json({ success: true, period });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] get resumption date:", error);
+    return res.status(500).json({ success: false, message: "Unable to load the report card resumption date." });
+  }
+}
+
+async function updateResumptionDate(req, res) {
+  const sessionId = Number(req.body?.sessionId);
+  const termId = Number(req.body?.termId);
+  const resumptionDate = req.body?.resumptionDate;
+  if (!Number.isSafeInteger(sessionId) || sessionId < 1 || !Number.isSafeInteger(termId) || termId < 1) {
+    return res.status(422).json({ success: false, code: "INVALID_PERIOD", message: "Valid sessionId and termId are required." });
+  }
+  if (resumptionDate !== null && (typeof resumptionDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(resumptionDate) || Number.isNaN(Date.parse(`${resumptionDate}T00:00:00Z`)) || new Date(`${resumptionDate}T00:00:00Z`).toISOString().slice(0, 10) !== resumptionDate)) {
+    return res.status(422).json({ success: false, code: "INVALID_RESUMPTION_DATE", message: "resumptionDate must be a valid YYYY-MM-DD date or null." });
+  }
+  try {
+    const period = await model.setResumptionDate(sessionId, termId, resumptionDate, req.user.id);
+    return res.json({ success: true, period, message: "Report card resumption date updated." });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
+    console.error("[results] update resumption date:", error);
+    return res.status(500).json({ success: false, message: "Unable to update the report card resumption date." });
+  }
+}
+
 async function setActivePeriod(req, res) {
   const sessionId = Number(req.body?.sessionId);
   const termId = Number(req.body?.termId);
@@ -302,4 +339,4 @@ async function setActivePeriod(req, res) {
   }
 }
 
-module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, getAdminActivePeriod, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, setActivePeriod, handlePassportUpload, uploadPassport };
+module.exports = { listClasses, listAcademicSessions, listAcademicTerms, createAcademicSession, createAcademicTerm, getAdminActivePeriod, login, logout, me, listStudents, listSubjects, getScores, saveScores, standings, studentResults, getResumptionDate, updateResumptionDate, setActivePeriod, handlePassportUpload, uploadPassport };
