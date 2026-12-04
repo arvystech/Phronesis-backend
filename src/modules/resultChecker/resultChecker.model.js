@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const db = require("../../config/dbConnection");
 const resultsModel = require("../results/results.model");
+const crecheReportsModel = require("../crecheReports/crecheReports.model");
 
 function decryptLegacyPin(encrypted) {
   const encodedKey = process.env.RESULT_CHECKER_PIN_ENCRYPTION_KEY?.trim();
@@ -148,8 +149,17 @@ async function authorizePinForStudent(conn, checkerPin, canonicalAdmission, sess
      GROUP BY sr.result_id,sr.class_id LIMIT 1`,
     [student.student_id, sessionId, termId]
   );
-  if (!resultRows.length || Number(resultRows[0].scored_subject_count) === 0) {
-    throw fail(404, "RESULT_NOT_AVAILABLE", "No uploaded results are available for this admission number and period.");
+  const hasAcademicResult = resultRows.length > 0 && Number(resultRows[0].scored_subject_count) > 0;
+  let crecheRows = [];
+  if (!hasAcademicResult) {
+    [crecheRows] = await conn.query(
+      `SELECT class_id FROM creche_progress_reports
+       WHERE student_id=? AND session_id=? AND term_id=? LIMIT 1`,
+      [student.student_id, sessionId, termId]
+    );
+  }
+  if (!hasAcademicResult && !crecheRows.length) {
+    throw fail(404, "RESULT_NOT_AVAILABLE", "No uploaded academic result or Creche report is available for this admission number and period.");
   }
 
   if (checkerPin.status === "unused") {
@@ -162,7 +172,7 @@ async function authorizePinForStudent(conn, checkerPin, canonicalAdmission, sess
   }
   return {
     studentId: Number(student.student_id),
-    classId: Number(resultRows[0].class_id),
+    classId: Number(hasAcademicResult ? resultRows[0].class_id : crecheRows[0].class_id),
     sessionId: Number(sessionId),
     termId: Number(termId),
     admissionNumber: student.admission_number,
@@ -199,8 +209,26 @@ async function checkPin({ admissionNumber, pin, sessionId, termId }) {
     });
   }
 
-  const results = await resultsModel.getStudentResultsForPin(binding.studentId, binding.sessionId, binding.termId);
-  if (!results) throw fail(404, "RESULT_NOT_AVAILABLE", "No uploaded results are available for this admission number and period.");
+  const [results, crecheResult] = await Promise.all([
+    resultsModel.getStudentResultsForPin(binding.studentId, binding.sessionId, binding.termId),
+    crecheReportsModel.getCrecheReportForPin(binding.studentId, binding.sessionId, binding.termId),
+  ]);
+  if (!results && !crecheResult) {
+    throw fail(404, "RESULT_NOT_AVAILABLE", "No uploaded academic result or Creche report is available for this admission number and period.");
+  }
+  if (!results) {
+    return {
+      reportCard: {
+        student: crecheResult.student,
+        sessionId: binding.sessionId,
+        sessionName: crecheResult.sessionName,
+        termId: binding.termId,
+        termName: crecheResult.termName,
+        crecheReport: crecheResult.crecheReport,
+      },
+      pin: { pinId: binding.pinId, status: "used", admissionNumber: binding.admissionNumber, sessionId: binding.sessionId, termId: binding.termId },
+    };
+  }
   const { student, sessionName, termName, resumptionDate, summary, subjects } = results;
   const applicableSubjectCount = Number(summary?.applicable_subject_count
     ?? subjects.filter((subject) => !subject.notOffered).length);
@@ -259,6 +287,7 @@ async function checkPin({ admissionNumber, pin, sessionId, termId }) {
     profilePic,
     passportUrl: profilePic ? `/uploads/${profilePic}` : null,
   };
+  if (crecheResult) reportCard.crecheReport = crecheResult.crecheReport;
   return { reportCard, pin: { pinId: binding.pinId, status: "used", admissionNumber: binding.admissionNumber, sessionId, termId } };
 }
 

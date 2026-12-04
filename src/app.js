@@ -19,6 +19,7 @@ const staffRoutes = require("./modules/staff/staff.route")
 const cbtRoutes = require("./modules/cbt/cbt.routes")
 const resultsRoutes = require("./modules/results/results.routes")
 const resultCheckerRoutes = require("./modules/resultChecker/resultChecker.routes")
+const crecheReportRoutes = require("./modules/crecheReports/crecheReports.routes")
 
 const app = express();
 
@@ -86,11 +87,13 @@ app.use((req, res, next) => {
   // request body; it does not use browser cookies or an authenticated session.
   const isPublicResultCheck = req.method === "POST"
     && ["/result-checker/check", "/api-proxy/result-checker/check"].includes(req.path);
+  const isPublicCrecheReportSubmission = req.method === "POST"
+    && ["/creche-reports", "/api-proxy/creche-reports"].includes(req.path);
   // Bypass CSRF for token-authenticated or otherwise non-cookie-authenticated requests.
   const isSwagger = req.path.startsWith("/api-docs") || req.headers["x-swagger-request"] === "true";
   const isBearerAuth = req.headers.authorization && req.headers.authorization.startsWith("Bearer ");
 
-  if (isSwagger || isBearerAuth || isPublicResultCheck) {
+  if (isSwagger || isBearerAuth || isPublicResultCheck || isPublicCrecheReportSubmission) {
     return next();
   }
 
@@ -151,6 +154,7 @@ app.use(staffRoutes)
 app.use(cbtRoutes)
 app.use(resultsRoutes)
 app.use(resultCheckerRoutes)
+app.use(crecheReportRoutes)
 
 
 // ─── 404 API Handler

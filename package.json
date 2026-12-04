@@ -15,6 +15,7 @@
     "migrate:results-period": "node scripts/migrate_results_academic_period.js",
     "migrate:report-card-fields": "node scripts/migrate_report_card_fields.js",
     "migrate:promotion-decision-pass": "node scripts/migrate_promotion_decision_pass.js",
+    "migrate:creche-reports": "node scripts/migrate_creche_progress_reports.js",
     "backfill:report-card-remarks": "node scripts/backfill_report_card_administrator_remarks.js",
     "migrate:result-checker": "node scripts/migrate_result_checker_pins.js",
     "migrate:subject-classes": "node scripts/migrate_subject_classes.js",
