@@ -48,8 +48,8 @@ async function revokePin(req, res) {
     return res.status(422).json({ success: false, code: "INVALID_PIN_ID", message: "A valid PIN ID is required." });
   }
   try {
-    const pin = await model.revokePin(pinId, req.user.id);
-    return res.json({ success: true, pin, message: "Result checker PIN revoked." });
+    const pin = await model.revokePin(pinId);
+    return res.json({ success: true, pin, message: "PIN reset and available for assignment again." });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
     console.error("[resultChecker] revokePin:", error);

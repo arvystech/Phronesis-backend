@@ -110,16 +110,28 @@ async function getPeriods() {
   return { sessions, terms, activePeriod };
 }
 
-async function revokePin(pinId, adminId) {
+async function revokePin(pinId) {
   return db.withTransaction(async (conn) => {
     const [rows] = await conn.query("SELECT pin_id,status FROM result_checker_pins WHERE pin_id=? FOR UPDATE", [pinId]);
     if (!rows.length) throw fail(404, "PIN_NOT_FOUND", "Result checker PIN not found.");
-    if (rows[0].status === "revoked") throw fail(409, "PIN_ALREADY_REVOKED", "This PIN has already been revoked.");
+    if (rows[0].status === "unused") throw fail(409, "PIN_ALREADY_UNUSED", "This PIN is already unused and available.");
     await conn.query(
-      "UPDATE result_checker_pins SET status='revoked',revoked_by=?,revoked_at=NOW() WHERE pin_id=?",
-      [adminId, pinId]
+      `UPDATE result_checker_pins
+       SET status='unused',student_id=NULL,admission_number=NULL,session_id=NULL,term_id=NULL,
+           used_at=NULL,revoked_by=NULL,revoked_at=NULL
+       WHERE pin_id=?`,
+      [pinId]
     );
-    return { pin_id: Number(pinId), status: "revoked" };
+    return {
+      pin_id: Number(pinId),
+      status: "unused",
+      student_id: null,
+      admission_number: null,
+      session_id: null,
+      term_id: null,
+      used_at: null,
+      revoked_at: null,
+    };
   });
 }
 
